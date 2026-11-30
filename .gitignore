@@ -1,0 +1,30 @@
+# ---------- Python ----------
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# ---------- Node / 前端 ----------
+node_modules/
+dist/
+frontend/dist/
+npm-debug.log*
+
+# ---------- IDE / 工具 ----------
+.idea/
+.vscode/
+.workbuddy/
+*.iml
+
+# ---------- 敏感配置（最重要）----------
+backend/.env
+.env
+.env.local
+
+# ---------- 运行时数据，不入库 ----------
+backend/uploads/
+backend/data/chroma/
+*.log
+*.db

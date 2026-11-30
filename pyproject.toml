@@ -1,0 +1,20 @@
+[project]
+name = "lap-agent"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+    "bcrypt==5.0.0",
+    "chromadb==1.5.9",
+    "cryptography==50.0.1",
+    "fastapi==0.115.13",
+    "openai==3.14.1",
+    "pydantic-settings==2.7.1",
+    "pyjwt==2.13.0",
+    "pymysql==1.1.1",
+    "python-multipart>=0.0.32",
+    "sqlalchemy==2.0.41",
+    "uvicorn==0.34.0",
+    "langgraph==1.2.11",
+    "langchain-openai==1.6.2",
+    "langchain-core==1.6.3",
+]
