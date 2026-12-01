@@ -136,7 +136,7 @@ copy backend\.env.example backend\.env
 
 | 变量 | 必填 | 说明 |
 |---|---|---|
-| `DATABASE_URL` | 是 | `mysql+pymysql://用户:密码@127.0.0.1:3306/库名?charset=utf8mb4` |
+| `DATABASE_URL` | 是 | `mysql+pymysql://用户:密码@127.0.0.1:3308/lab_agent?charset=utf8mb4` |
 | `JWT_SECRET_KEY` | 是 | 签名密钥，生产环境请换成随机长字符串 |
 | `JWT_EXPIRE_HOURS` | 否 | token 有效期，默认 24（小时） |
 | `JWT_ALGORITHM` | 否 | 默认 HS256 |
@@ -151,35 +151,35 @@ copy backend\.env.example backend\.env
 
 > 对话模型和嵌入模型可以用不同服务商，两者的 `BASE_URL` 与 `API_KEY` 相互独立。
 
-### 4. 准备数据库
+### 4. 启动依赖容器（MySQL + Chroma）
 
-```sql
-CREATE DATABASE lap_agent DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-```
-
-建表不用手动执行——应用启动时会调用 `Base.metadata.create_all()` 自动创建。
-
-### 5. 启动 Chroma 向量库
-
-项目根目录已内置 `docker-compose.yml`，一条命令即可：
+项目根目录已内置 `docker-compose.yml`，一条命令拉起数据库和向量库：
 
 ```bash
 docker compose up -d
 ```
 
-容器名 `lap-agent-chroma`，端口 `8002:8000`（宿主机 8002 → 容器内 8000），向量数据持久化在命名卷 `lap-agent_chroma-data` 中。
+| 容器名 | 端口映射 | 用途 | 数据卷 |
+|---|---|---|---|
+| `lap-agent-mysql` | 3308 → 3306 | MySQL 8.4 | `lap-agent_mysql-data` |
+| `lap-agent-chroma` | 8002 → 8000 | Chroma 向量库 | `lap-agent_chroma-data` |
 
-验证服务是否正常：
+MySQL 首次启动会自动创建 `lab_agent` 库（由 `MYSQL_DATABASE` 指定）；表结构也不用手建，应用启动时会调用 `Base.metadata.create_all()` 自动创建。
+
+验证两个服务都正常：
 
 ```bash
+docker compose ps
 curl http://127.0.0.1:8002/api/v2/heartbeat
 ```
 
-返回 `{"nanosecond heartbeat": ...}` 即为正常。注意 Chroma 1.x 已废弃 v1 接口，请求 `/api/v1/heartbeat` 会返回 `Unimplemented`。
+Chroma 返回 `{"nanosecond heartbeat": ...}` 即为正常。注意 Chroma 1.x 已废弃 v1 接口，请求 `/api/v1/heartbeat` 会返回 `Unimplemented`。
 
-**为什么是 8002**：8000 是 FastAPI 自己的端口，两者绝不能共用；避开 8001 是为了不与本机其他项目的 Chroma 容器（如共用 8001 的旧服务）冲突。如需改端口，请同时修改 `docker-compose.yml` 的 `ports` 与 `.env` 的 `CHROMA_PORT`，两处必须一致。
+**端口为何这样分配**：8000 是 FastAPI 自己的端口，绝不能与容器共用；8002 与 3308 是为了避开本机其他项目的同名服务（占 8001 的旧 Chroma、占 3307 的 deepsearch MySQL）。如需改端口，`docker-compose.yml` 的 `ports` 与 `.env` 里的 `CHROMA_PORT` / `DATABASE_URL` 必须同步修改。
 
-### 6. 启动后端
+**MySQL 密码**：`docker-compose.yml` 中写的是 `${DB_ROOT_PASSWORD:-root}`，默认 `root`。注意 compose 读取的是**项目根目录**的 `.env`，不是 `backend/.env`——要自定义密码，在项目根新建 `.env` 写 `DB_ROOT_PASSWORD=你的密码`，并同步修改 `backend/.env` 里 `DATABASE_URL` 的密码部分。
+
+### 5. 启动后端
 
 **必须在项目根目录执行**（代码里的 import 路径是 `backend.app.xxx`）：
 
@@ -191,7 +191,7 @@ uv run uvicorn backend.app.main:app --reload --port 8000
 
 首次启动时，如果知识库 collection 为空，会自动把 `backend/data/kb/*.md` 切片并写入向量库。
 
-### 7. 启动前端
+### 6. 启动前端
 
 ```bash
 cd frontend
@@ -210,7 +210,7 @@ npm run dev
 | 8000 | FastAPI 后端 | 提供 `/api` 与 `/uploads` |
 | 5173 | Vite 开发服务器 | 通过 proxy 转发 `/api`、`/uploads` 到 8000 |
 | 8002 | Chroma（宿主机） | 容器 `lap-agent-chroma`，内部监听 8000 |
-| 3306 | MySQL | 按本地实际端口调整 |
+| 3308 | MySQL（宿主机） | 容器 `lap-agent-mysql`，内部监听 3306 |
 
 前端开发环境统一走 Vite 代理（同源请求），因此 `frontend/.env.development` 里的 `VITE_API_BASE_URL` **保持为空**，填入真实地址反而会绕过代理造成跨域。
 
