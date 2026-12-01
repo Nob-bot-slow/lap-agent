@@ -87,6 +87,7 @@ lap-agent/
 │   │   ├── router/         # 路由与登录守卫
 │   │   └── utils/          # token 存取
 │   └── vite.config.js      # 开发代理配置
+├── docker-compose.yml      # Chroma 向量库容器编排
 ├── pyproject.toml          # uv 依赖清单
 └── uv.lock
 ```
@@ -102,7 +103,7 @@ lap-agent/
 | Python | >= 3.13 | 推荐用 [uv](https://docs.astral.sh/uv/) 管理虚拟环境 |
 | Node.js | ^22.18.0 或 >= 24.12.0 | 前端构建 |
 | MySQL | 8.0+ | 需提前建好空库 |
-| Docker | 任意近期版本 | 仅用于跑 Chroma 向量库 |
+| Docker Desktop | 任意近期版本 | 用于运行 Chroma 向量库（需自带 compose 插件） |
 
 ### 1. 克隆项目
 
@@ -146,7 +147,7 @@ copy backend\.env.example backend\.env
 | `EMBEDDING_BASE_URL` | 否 | 默认 `https://api.siliconflow.cn/v1` |
 | `EMBEDDING_MODEL` | 否 | 默认 `BAAI/bge-m3` |
 | `CHROMA_HOST` | 否 | 默认 `127.0.0.1` |
-| `CHROMA_PORT` | 否 | **默认 8001，不要改成 8000** |
+| `CHROMA_PORT` | 否 | **默认 8002，不要改成 8000** |
 
 > 对话模型和嵌入模型可以用不同服务商，两者的 `BASE_URL` 与 `API_KEY` 相互独立。
 
@@ -160,14 +161,23 @@ CREATE DATABASE lap_agent DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_
 
 ### 5. 启动 Chroma 向量库
 
+项目根目录已内置 `docker-compose.yml`，一条命令即可：
+
 ```bash
-docker run -d --name chroma \
-  -p 8001:8000 \
-  -v chroma-data:/chroma/chroma \
-  chromadb/chroma:1.5.9
+docker compose up -d
 ```
 
-**注意端口映射是 `8001:8000`**：容器内 Chroma 监听 8000，宿主机映射到 8001。因为宿主机的 8000 已经被 FastAPI 占用，两者不能共用，详见「常见问题」。
+容器名 `lap-agent-chroma`，端口 `8002:8000`（宿主机 8002 → 容器内 8000），向量数据持久化在命名卷 `lap-agent_chroma-data` 中。
+
+验证服务是否正常：
+
+```bash
+curl http://127.0.0.1:8002/api/v2/heartbeat
+```
+
+返回 `{"nanosecond heartbeat": ...}` 即为正常。注意 Chroma 1.x 已废弃 v1 接口，请求 `/api/v1/heartbeat` 会返回 `Unimplemented`。
+
+**为什么是 8002**：8000 是 FastAPI 自己的端口，两者绝不能共用；避开 8001 是为了不与本机其他项目的 Chroma 容器（如共用 8001 的旧服务）冲突。如需改端口，请同时修改 `docker-compose.yml` 的 `ports` 与 `.env` 的 `CHROMA_PORT`，两处必须一致。
 
 ### 6. 启动后端
 
@@ -199,7 +209,7 @@ npm run dev
 |---|---|---|
 | 8000 | FastAPI 后端 | 提供 `/api` 与 `/uploads` |
 | 5173 | Vite 开发服务器 | 通过 proxy 转发 `/api`、`/uploads` 到 8000 |
-| 8001 | Chroma（宿主机） | 容器内实际监听 8000 |
+| 8002 | Chroma（宿主机） | 容器 `lap-agent-chroma`，内部监听 8000 |
 | 3306 | MySQL | 按本地实际端口调整 |
 
 前端开发环境统一走 Vite 代理（同源请求），因此 `frontend/.env.development` 里的 `VITE_API_BASE_URL` **保持为空**，填入真实地址反而会绕过代理造成跨域。
@@ -269,7 +279,7 @@ RAG 链路：用户提问 → 向量检索 `n_results=5` → 距离转相似度 
 
 ```bash
 # 在项目根目录执行，清空 collection 后重启后端即可自动重新灌库
-uv run python -c "import chromadb; chromadb.HttpClient(host='127.0.0.1', port=8001).delete_collection('lab_kb')"
+uv run python -c "import chromadb; chromadb.HttpClient(host='127.0.0.1', port=8002).delete_collection('lab_kb')"
 ```
 
 更换嵌入模型或距离度量同样必须重建——向量维度和语义空间变了，旧向量无法复用。
@@ -280,7 +290,7 @@ uv run python -c "import chromadb; chromadb.HttpClient(host='127.0.0.1', port=80
 
 **登录时浏览器报 CORS 错误，后端日志却显示 404 / 500？**
 
-九成是端口冲突：Chroma 容器若映射到宿主机的 8000，会抢走本该属于 FastAPI 的请求，返回的响应没有 CORS 头，浏览器就显示成跨域错误。确认 Docker 端口映射为 `8001:8000`。
+九成是端口冲突：Chroma 容器若映射到宿主机的 8000，会抢走本该属于 FastAPI 的请求，返回的响应没有 CORS 头，浏览器就显示成跨域错误。确认 `docker-compose.yml` 中的端口映射为 `8002:8000`，且 `.env` 的 `CHROMA_PORT` 与之保持一致。
 
 **接口返回 500 但控制台没有堆栈？**
 

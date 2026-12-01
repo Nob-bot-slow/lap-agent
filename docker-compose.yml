@@ -1,0 +1,15 @@
+services:
+  chroma:
+    image: chromadb/chroma:1.5.9
+    container_name: lap-agent-chroma
+    ports:
+      - "8002:8000"
+    volumes:
+      - chroma-data:/data
+    environment:
+      - IS_PERSISTENT=TRUE
+      - ANONYMIZED_TELEMETRY=FALSE
+    restart: unless-stopped
+
+volumes:
+  chroma-data:
